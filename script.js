@@ -280,12 +280,151 @@ function updateClock() {
   document.querySelector("#date").textContent = now.toLocaleDateString("de-DE", { weekday: "long", day: "2-digit", month: "long" });
 }
 
+function appendFormattedText(parent, text) {
+  const formatting = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<![\p{L}\p{N}])\*(?!\s)(?:[^*\n]*[^\s*])?\*(?![\p{L}\p{N}])|(?<![\p{L}\p{N}_])_(?!\s)(?:[^_\n]*[^\s_])?_(?![\p{L}\p{N}_])|\[[^\]\n]+\]\([^) \n]+\))/gu;
+  let position = 0;
+  for (const match of text.matchAll(formatting)) {
+    parent.append(document.createTextNode(text.slice(position, match.index)));
+    const token = match[0];
+    if (token.startsWith("[")) {
+      const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+      let url;
+      try {
+        url = new URL(linkMatch[2]);
+      } catch {
+        url = null;
+      }
+      if (url && ["http:", "https:"].includes(url.protocol)) {
+        const link = document.createElement("a");
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = linkMatch[1];
+        parent.append(link);
+      } else {
+        parent.append(document.createTextNode(linkMatch[1]));
+      }
+    } else {
+      const strong = token.startsWith("**") || token.startsWith("__");
+      const element = document.createElement(token.startsWith("`") ? "code" : strong ? "strong" : "em");
+      const markerLength = strong ? 2 : 1;
+      element.textContent = token.slice(markerLength, -markerLength);
+      parent.append(element);
+    }
+    position = match.index + token.length;
+  }
+  parent.append(document.createTextNode(text.slice(position)));
+}
+
+function renderAssistantText(text) {
+  const content = document.createElement("div");
+  content.className = "message-content";
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let paragraph;
+  let codeBlock;
+  let codeLineCount = 0;
+  let fence;
+  let lists = [];
+
+  for (const line of lines) {
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (codeBlock) {
+      if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) {
+        codeBlock = null;
+        fence = null;
+      } else {
+        codeBlock.append(document.createTextNode(`${codeLineCount ? "\n" : ""}${line}`));
+        codeLineCount += 1;
+      }
+      continue;
+    }
+    if (fenceMatch) {
+      paragraph = null;
+      lists = [];
+      fence = fenceMatch[1];
+      const pre = document.createElement("pre");
+      codeBlock = document.createElement("code");
+      codeLineCount = 0;
+      pre.append(codeBlock);
+      content.append(pre);
+      continue;
+    }
+    if (!line.trim()) {
+      paragraph = null;
+      lists = [];
+      continue;
+    }
+    const item = line.match(/^([ \t]*)([-+*]|\d+[.)])\s+(.+)$/);
+    if (item) {
+      paragraph = null;
+      const indent = item[1].replace(/\t/g, "    ").length;
+      const ordered = /^\d/.test(item[2]);
+      while (lists.length && indent < lists[lists.length - 1].indent) lists.pop();
+      if (lists.length && indent === lists[lists.length - 1].indent && lists[lists.length - 1].ordered !== ordered) lists.pop();
+      if (!lists.length || indent > lists[lists.length - 1].indent) {
+        const list = document.createElement(ordered ? "ol" : "ul");
+        if (ordered) list.start = parseInt(item[2], 10);
+        const parent = lists.length ? lists[lists.length - 1].element.lastElementChild : content;
+        parent.append(list);
+        lists.push({ indent, ordered, element: list });
+      }
+      const listItem = document.createElement("li");
+      appendFormattedText(listItem, item[3]);
+      lists[lists.length - 1].element.append(listItem);
+      continue;
+    }
+    lists = [];
+    const heading = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      paragraph = null;
+      const title = document.createElement("div");
+      title.className = "message-heading";
+      appendFormattedText(title, heading[1]);
+      content.append(title);
+      continue;
+    }
+    if (!paragraph) {
+      paragraph = document.createElement("p");
+      content.append(paragraph);
+    } else {
+      paragraph.append(document.createElement("br"));
+    }
+    appendFormattedText(paragraph, line);
+  }
+  return content;
+}
+
+function textForSpeech(text) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  let fence;
+  return lines.map((line) => {
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      if (!fence) fence = fenceMatch[1];
+      else if (fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length) fence = null;
+      return "";
+    }
+    if (!fence) {
+      line = line.replace(/^\s*(?:#{1,6}\s+|[-+*]\s+|\d+[.)]\s+|>\s*)/, "");
+      if (/^\s*([-*_]\s*){3,}$/.test(line)) return "";
+      const formatted = document.createElement("span");
+      appendFormattedText(formatted, line);
+      return formatted.textContent.trim();
+    }
+    return line.trim();
+  }).filter(Boolean).join(". ").replace(/([.!?:;])\. /g, "$1 ");
+}
+
 function addMessage(text, sender = "assistant") {
   const message = document.createElement("article");
   message.className = `message ${sender}-message`;
   const label = sender === "assistant" ? "JARVIS" : "DU";
-  message.innerHTML = `<span class="message-label">${label}</span><p></p>`;
-  message.querySelector("p").textContent = text;
+  const labelElement = document.createElement("span");
+  labelElement.className = "message-label";
+  labelElement.textContent = label;
+  const content = sender === "assistant" ? renderAssistantText(text) : document.createElement("p");
+  if (sender !== "assistant") content.textContent = text;
+  message.append(labelElement, content);
   chatLog.append(message);
   chatLog.scrollTop = chatLog.scrollHeight;
 }
@@ -356,7 +495,7 @@ function speak(text) {
   };
   const profile = voiceProfiles[preferences.tone || "warm"];
   speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
+  const utterance = new SpeechSynthesisUtterance(textForSpeech(text));
   utterance.lang = germanVoice.lang;
   utterance.voice = germanVoice;
   utterance.rate = Math.min(1.3, Number(preferences.rate || 0.9) * profile.rateMultiplier);
@@ -904,7 +1043,9 @@ async function respond(input) {
     }
   }
 
-  assistantStatus.textContent = response;
+  assistantStatus.textContent = response.includes("\n")
+    ? "Antwort bereit. Die vollständige Antwort steht im Chat."
+    : textForSpeech(response);
   addMessage(response);
   speak(response);
   return response;
