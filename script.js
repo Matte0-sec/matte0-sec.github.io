@@ -191,7 +191,7 @@ function startWakeListener() {
 
   recognition.addEventListener("start", () => {
     wakeRecognitionActive = true;
-    wakeStatus.textContent = "Sag „Jarvis aufwachen“";
+    wakeStatus.textContent = "Sag „Jarvis“ oder „Jarvis, bist du wach?“";
     wakeScreen.classList.add("listening");
   });
   recognition.addEventListener("result", (event) => {
@@ -200,7 +200,7 @@ function startWakeListener() {
       .map((result) => result[0].transcript)
       .join(" ")
       .toLocaleLowerCase("de-DE");
-    if (/\bjarvis\b/.test(transcript) && /\b(?:aufwachen|wach auf|wache auf)\b/.test(transcript)) {
+    if (/\bjarvis\b/.test(transcript)) {
       activateJarvis();
     }
   });
