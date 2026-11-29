@@ -21,6 +21,7 @@ const voiceSelect = document.querySelector("#voiceSelect");
 const speechRate = document.querySelector("#speechRate");
 const speechRateValue = document.querySelector("#speechRateValue");
 const toneSelect = document.querySelector("#toneSelect");
+const proactiveConversation = document.querySelector("#proactiveConversation");
 const testVoiceButton = document.querySelector("#testVoiceButton");
 const refreshWebsitesButton = document.querySelector("#refreshWebsitesButton");
 const openJarvisWebsiteButton = document.querySelector("#openJarvisWebsiteButton");
@@ -66,6 +67,7 @@ let wakeRecognition;
 let wakeRestartTimer;
 let wakeRecognitionActive = false;
 let wakeRecognitionBlocked = false;
+let wakeRecognitionStopping = false;
 let interfaceMode = "voice";
 let preferences = JSON.parse(localStorage.getItem("jarvis-preferences") || "{}");
 let ghostProtocol = sessionStorage.getItem("jarvis-ghost-protocol") === "true";
@@ -73,6 +75,13 @@ let omegaProtocol = false;
 let microphoneBlocked = false;
 let commandRecognition;
 let commandRecognitionState = "idle";
+let recognitionFailed = false;
+let automaticListening = false;
+let conversationTimer;
+let conversationGeneration = 0;
+let pendingConversationListen = false;
+let pendingResponses = 0;
+const conversationIdleDelay = 10 * 60 * 1000;
 const omegaPasscode = "1100";
 let conversationHistory;
 
@@ -105,14 +114,87 @@ function withJarvisTone(message, kind = "neutral") {
   return `${choose(intros[kind])}${message}`;
 }
 
+function cancelConversation() {
+  clearTimeout(conversationTimer);
+  conversationGeneration += 1;
+  pendingConversationListen = false;
+}
+
+function stopAutomaticListening() {
+  if (!automaticListening || !commandRecognition || commandRecognitionState === "idle") return;
+  try {
+    commandRecognition.abort();
+  } catch (error) {
+    console.error("Automatisches Zuhören konnte nicht beendet werden.", error);
+    assistantStatus.textContent = "Automatisches Zuhören konnte nicht beendet werden. Bitte Browserberechtigung prüfen.";
+    orbStatus.textContent = "Mikrofon konnte nicht beendet werden";
+  }
+}
+
+function canStartConversation() {
+  return preferences.proactiveConversation !== false
+    && !ghostProtocol && interfaceMode === "voice" && !microphoneBlocked
+    && !recognitionFailed && wakeScreen.classList.contains("awake") && !document.hidden;
+}
+
+function scheduleConversation() {
+  clearTimeout(conversationTimer);
+  if (!canStartConversation()) return;
+  conversationTimer = window.setTimeout(() => {
+    if (!canStartConversation()) return;
+    if (pendingResponses || commandRecognitionState !== "idle" || wakeRecognitionStopping
+        || ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending))) {
+      scheduleConversation();
+      return;
+    }
+    beginConversation(false);
+  }, conversationIdleDelay);
+}
+
+function startPendingConversationListen() {
+  if (!pendingConversationListen || wakeRecognitionStopping) return;
+  pendingConversationListen = false;
+  if (!canStartConversation() || commandRecognitionState !== "idle") return;
+  startCommandRecognition(true);
+}
+
+function beginConversation(afterWake) {
+  if (!canStartConversation() || pendingResponses || commandRecognitionState !== "idle") return;
+  if (!commandRecognition || !("speechSynthesis" in window) || !germanVoice) {
+    orbStatus.textContent = "Gesprächsstart nicht verfügbar: Stimme oder Spracherkennung fehlt";
+    scheduleConversation();
+    return;
+  }
+  cancelConversation();
+  const generation = conversationGeneration;
+  const question = afterWake
+    ? choose(["Hallo! Wie geht es Ihnen heute?", "Ich bin wach. Wie läuft Ihr Tag bisher?", "Guten Tag! Was haben Sie heute vor?"])
+    : choose(["Wie geht es Ihnen inzwischen?", "Wie läuft Ihr Tag bisher?", "Gibt es etwas, wobei ich Ihnen helfen kann?"]);
+  assistantStatus.textContent = question;
+  addMessage(question);
+  rememberConversation("assistant", question);
+  speak(question, () => {
+    if (generation !== conversationGeneration || !canStartConversation()) return;
+    pendingConversationListen = true;
+    startPendingConversationListen();
+  });
+  scheduleConversation();
+}
+
 function stopWakeListener() {
   wakeRecognitionActive = false;
   clearTimeout(wakeRestartTimer);
   const recognition = wakeRecognition;
   wakeRecognition = undefined;
   try {
-    recognition?.stop();
-  } catch {}
+    if (recognition) {
+      wakeRecognitionStopping = true;
+      recognition.stop();
+    }
+  } catch (error) {
+    wakeRecognitionStopping = false;
+    console.error("Aufwecker konnte nicht beendet werden.", error);
+  }
 }
 
 function activateJarvis() {
@@ -121,9 +203,12 @@ function activateJarvis() {
   wakeScreen.classList.add("awake");
   setInterfaceMode("voice");
   assistantStatus.textContent = choose(["Sprachmodus bereit.", "Ich höre zu. Was steht an?", "Systeme online. Womit beginnen wir?"]);
+  beginConversation(true);
 }
 
 function setInterfaceMode(mode) {
+  cancelConversation();
+  if (mode !== "voice") stopAutomaticListening();
   interfaceMode = mode;
   const isVoiceMode = mode === "voice";
   orbMode.hidden = !isVoiceMode;
@@ -134,9 +219,11 @@ function setInterfaceMode(mode) {
     orbMode.classList.remove("listening", "speaking");
     promptInput.focus();
   }
+  scheduleConversation();
 }
 
 function setGhostProtocol(enabled) {
+  cancelConversation();
   if (enabled) setOmegaProtocol(false);
   ghostProtocol = enabled;
   sessionStorage.setItem("jarvis-ghost-protocol", String(enabled));
@@ -150,6 +237,7 @@ function setGhostProtocol(enabled) {
 }
 
 function setOmegaProtocol(enabled) {
+  cancelConversation();
   omegaProtocol = enabled;
   document.body.classList.toggle("omega-protocol", enabled);
   if (!enabled) {
@@ -214,6 +302,10 @@ function startWakeListener() {
     }
   });
   recognition.addEventListener("end", () => {
+    if (wakeRecognitionStopping) {
+      wakeRecognitionStopping = false;
+      startPendingConversationListen();
+    }
     if (wakeRecognition !== recognition) return;
     wakeRecognitionActive = false;
     if (!wakeRecognitionBlocked && !ghostProtocol && !wakeScreen.classList.contains("awake")) {
@@ -268,6 +360,7 @@ function syncPreferenceControls() {
   speechRate.value = String(preferences.rate || 0.9);
   speechRateValue.value = speechRate.value;
   toneSelect.value = preferences.tone || "warm";
+  proactiveConversation.checked = preferences.proactiveConversation !== false;
   voiceGenderSelect.value = preferences.voiceGender || "female";
   if (preferences.voiceURI && voiceSelect.querySelector(`option[value="${CSS.escape(preferences.voiceURI)}"]`)) {
     voiceSelect.value = preferences.voiceURI;
@@ -486,7 +579,7 @@ function getUpcomingAppointments() {
   return appointments.filter((appointment) => new Date(appointment.date) >= now);
 }
 
-function speak(text) {
+function speak(text, onEnd) {
   if (ghostProtocol || !("speechSynthesis" in window) || !germanVoice) return;
   const voiceProfiles = {
     warm: { pitch: 1, rateMultiplier: 1 },
@@ -496,6 +589,7 @@ function speak(text) {
   const profile = voiceProfiles[preferences.tone || "warm"];
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(textForSpeech(text));
+  let speechFailed = false;
   utterance.lang = germanVoice.lang;
   utterance.voice = germanVoice;
   utterance.rate = Math.min(1.3, Number(preferences.rate || 0.9) * profile.rateMultiplier);
@@ -509,6 +603,15 @@ function speak(text) {
   utterance.addEventListener("end", () => {
     orbMode.classList.remove("speaking");
     if (interfaceMode === "voice") orbStatus.textContent = "Sprachmodus bereit";
+    if (!speechFailed && onEnd) onEnd();
+  });
+  utterance.addEventListener("error", (event) => {
+    speechFailed = true;
+    orbMode.classList.remove("speaking");
+    if (event.error === "canceled" || event.error === "interrupted") return;
+    console.error("Sprachausgabe fehlgeschlagen.", event.error);
+    assistantStatus.textContent = "Sprachausgabe fehlgeschlagen. Bitte prüfen Sie Ihre Stimmeinstellungen.";
+    if (interfaceMode === "voice") orbStatus.textContent = "Sprachausgabe fehlgeschlagen";
   });
   speechSynthesis.speak(utterance);
 }
@@ -803,6 +906,7 @@ function securityCommand(command) {
   }
   microphoneBlocked = blocked;
   if (blocked) {
+    cancelConversation();
     stopWakeListener();
     if (commandRecognition && commandRecognitionState !== "idle") {
       try {
@@ -821,6 +925,17 @@ function securityCommand(command) {
 }
 
 async function respond(input) {
+  cancelConversation();
+  pendingResponses += 1;
+  try {
+    return await respondToCommand(input);
+  } finally {
+    pendingResponses -= 1;
+    scheduleConversation();
+  }
+}
+
+async function respondToCommand(input) {
   const command = input.trim();
   const normalized = command.toLocaleLowerCase("de-DE");
   let response;
@@ -1102,12 +1217,32 @@ document.querySelector("#clearNotes").addEventListener("click", () => {
 });
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+function startCommandRecognition(automatic = false) {
+  if (microphoneBlocked || !commandRecognition || commandRecognitionState !== "idle" || wakeRecognitionStopping) return;
+  try {
+    recognitionFailed = false;
+    automaticListening = automatic;
+    commandRecognitionState = "starting";
+    commandRecognition.start();
+    updateSecurityMicrophone();
+  } catch (error) {
+    commandRecognitionState = "idle";
+    automaticListening = false;
+    recognitionFailed = true;
+    console.error("Spracherkennung konnte nicht gestartet werden.", error);
+    assistantStatus.textContent = "Spracherkennung konnte nicht gestartet werden. Bitte Browserberechtigung prüfen.";
+    if (interfaceMode === "voice") orbStatus.textContent = "Mikrofon konnte nicht gestartet werden";
+    updateSecurityMicrophone();
+  }
+}
+
 if (SpeechRecognition) {
   const recognition = new SpeechRecognition();
   commandRecognition = recognition;
   recognition.lang = "de-DE";
   recognition.interimResults = false;
   recognition.addEventListener("start", () => {
+    cancelConversation();
     commandRecognitionState = "active";
     updateSecurityMicrophone();
     micButton.classList.add("listening");
@@ -1120,11 +1255,22 @@ if (SpeechRecognition) {
   });
   recognition.addEventListener("end", () => {
     commandRecognitionState = "idle";
+    automaticListening = false;
     updateSecurityMicrophone();
     micButton.classList.remove("listening");
-    voiceState.textContent = "bereit";
+    voiceState.textContent = recognitionFailed ? "Mikrofonfehler" : "bereit";
     orbMode.classList.remove("listening");
-    if (interfaceMode === "voice" && !orbMode.classList.contains("speaking")) orbStatus.textContent = "Sprachmodus bereit";
+    if (interfaceMode === "voice" && !orbMode.classList.contains("speaking")) {
+      orbStatus.textContent = recognitionFailed ? "Spracherkennung fehlgeschlagen" : "Sprachmodus bereit";
+    }
+    scheduleConversation();
+  });
+  recognition.addEventListener("error", (event) => {
+    if (event.error === "aborted") return;
+    recognitionFailed = true;
+    console.error("Spracherkennung fehlgeschlagen.", event.error);
+    assistantStatus.textContent = "Spracherkennung fehlgeschlagen. Bitte Mikrofon und Browserberechtigung prüfen.";
+    if (interfaceMode === "voice") orbStatus.textContent = "Spracherkennung fehlgeschlagen";
   });
   recognition.addEventListener("result", (event) => {
     if (microphoneBlocked) return;
@@ -1132,25 +1278,28 @@ if (SpeechRecognition) {
     addMessage(input, "user");
     respond(input);
   });
-  const startCommandRecognition = () => {
-    if (microphoneBlocked || commandRecognitionState !== "idle") return;
-    try {
-      recognition.start();
-      commandRecognitionState = "starting";
-      updateSecurityMicrophone();
-    } catch (error) {
-      console.error("Spracherkennung konnte nicht gestartet werden.", error);
-      assistantStatus.textContent = "Spracherkennung konnte nicht gestartet werden. Bitte Browserberechtigung prüfen.";
-    }
-  };
-  micButton.addEventListener("click", startCommandRecognition);
-  jarvisOrb.addEventListener("click", startCommandRecognition);
+  micButton.addEventListener("click", () => startCommandRecognition());
+  jarvisOrb.addEventListener("click", () => startCommandRecognition());
 } else {
   micButton.disabled = true;
   jarvisOrb.disabled = true;
   micButton.title = "Spracheingabe wird von diesem Browser nicht unterstützt";
 }
 updateSecurityMicrophone();
+
+document.addEventListener("pointerdown", () => {
+  cancelConversation();
+  scheduleConversation();
+});
+document.addEventListener("keydown", () => {
+  cancelConversation();
+  scheduleConversation();
+});
+document.addEventListener("visibilitychange", () => {
+  cancelConversation();
+  if (document.hidden) stopAutomaticListening();
+  scheduleConversation();
+});
 
 window.addEventListener("jarvis-camera-status", (event) => {
   securityCameraStatus.textContent = event.detail;
@@ -1255,9 +1404,13 @@ preferencesForm.addEventListener("submit", (event) => {
     voiceGender: voiceGenderSelect.value,
     rate: Number(speechRate.value),
     tone: toneSelect.value,
+    proactiveConversation: proactiveConversation.checked,
   };
   localStorage.setItem("jarvis-preferences", JSON.stringify(preferences));
   updateVoice();
+  cancelConversation();
+  if (!preferences.proactiveConversation) stopAutomaticListening();
+  scheduleConversation();
   assistantStatus.textContent = "Sprach- und Tonpräferenzen wurden gespeichert.";
 });
 

@@ -35,7 +35,7 @@ button { cursor: pointer; }
 .orb-mode::before, .orb-mode::after { content: ""; position: absolute; inset: 8%; border: 1px solid rgba(255, 164, 66, .17); pointer-events: none; }
 .orb-mode::after { inset: 18% 11%; clip-path: polygon(0 0, 23% 0, 23% 1px, 77% 1px, 77% 0, 100% 0, 100% 100%, 77% 100%, 77% calc(100% - 1px), 23% calc(100% - 1px), 23% 100%, 0 100%); }
 .orb-readout { position: absolute; top: 9%; left: 50%; color: #ffc46b; font-family: Consolas, monospace; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; transform: translateX(-50%); }
-.orb-hint { position: absolute; bottom: 9%; left: 50%; margin: 0; color: rgba(255, 218, 169, .74); font-family: Consolas, monospace; font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; transform: translateX(-50%); }
+.orb-hint { position: absolute; bottom: 9%; left: 50%; width: min(90%, 600px); margin: 0; color: rgba(255, 218, 169, .74); font-family: Consolas, monospace; font-size: 11px; letter-spacing: 1.4px; line-height: 1.5; text-transform: uppercase; transform: translateX(-50%); }
 .jarvis-orb { position: relative; width: min(55vw, 520px); aspect-ratio: 1; border: 0; border-radius: 50%; background: radial-gradient(circle at 50% 50%, rgba(255, 213, 112, .98) 0 3%, rgba(239, 116, 25, .78) 7%, rgba(85, 28, 8, .45) 25%, transparent 62%); filter: drop-shadow(0 0 28px rgba(255, 116, 25, .35)); isolation: isolate; }
 .jarvis-orb:hover { filter: drop-shadow(0 0 38px rgba(255, 151, 48, .72)); }
 .jarvis-orb > span { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
@@ -142,6 +142,8 @@ footer strong { color: var(--accent-soft); font-weight: normal; }
 .preferences-heading h2 { margin: 4px 0 0; font-size: 20px; font-weight: normal; }
 .preferences-form label { color: var(--muted); font-family: Consolas, monospace; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
 .preferences-form select, .preferences-form input { width: 100%; accent-color: var(--accent); }
+.preferences-form .conversation-preference { display: flex; align-items: start; gap: 8px; line-height: 1.5; letter-spacing: 0; text-transform: none; }
+.preferences-form .conversation-preference input { width: auto; margin: 2px 0 0; flex: none; }
 .preferences-form select { min-height: 39px; padding: 0 10px; border: 1px solid var(--line); border-radius: 2px; color: var(--ink); background: var(--surface); }
 .preferences-form output { color: var(--accent-soft); }
 .preferences-actions { display: flex; justify-content: end; gap: 8px; margin-top: 12px; }
