@@ -25,7 +25,7 @@
             <span class="orb-core"></span>
             <span class="orb-sparks"></span>
         </button>
-        <p class="orb-hint">Kugel berühren, um mit Jarvis zu sprechen.<br>Jarvis stellt gelegentlich eine Frage und hört danach kurz zu. Abschaltbar in den Einstellungen im Textmodus.</p>
+        <p class="orb-hint">Kugel berühren, um mit Jarvis zu sprechen.<br>Nach einer Frage hört Jarvis kurz automatisch zu. Abschaltbar in den Einstellungen im Textmodus.</p>
     </section>
     <main class="app-shell">
         <aside class="omega-sidebar" aria-label="Omega Navigation">
@@ -226,7 +226,11 @@
             </select>
             <label class="conversation-preference" for="proactiveConversation">
                 <input id="proactiveConversation" type="checkbox">
-                Jarvis darf Gespräche beginnen und danach automatisch zuhören
+                Jarvis darf Gespräche von sich aus beginnen
+            </label>
+            <label class="conversation-preference" for="automaticFollowUp">
+                <input id="automaticFollowUp" type="checkbox">
+                Nach Jarvis' Fragen im Sprachmodus automatisch zuhören
             </label>
             <div class="preferences-actions">
                 <button class="secondary-button" id="testVoiceButton" type="button">Stimme testen</button>

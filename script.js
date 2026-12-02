@@ -22,6 +22,7 @@ const speechRate = document.querySelector("#speechRate");
 const speechRateValue = document.querySelector("#speechRateValue");
 const toneSelect = document.querySelector("#toneSelect");
 const proactiveConversation = document.querySelector("#proactiveConversation");
+const automaticFollowUp = document.querySelector("#automaticFollowUp");
 const testVoiceButton = document.querySelector("#testVoiceButton");
 const refreshWebsitesButton = document.querySelector("#refreshWebsitesButton");
 const openJarvisWebsiteButton = document.querySelector("#openJarvisWebsiteButton");
@@ -132,8 +133,11 @@ function stopAutomaticListening() {
 }
 
 function canStartConversation() {
-  return preferences.proactiveConversation !== false
-    && !ghostProtocol && interfaceMode === "voice" && !microphoneBlocked
+  return preferences.proactiveConversation !== false && canAutomaticallyListen();
+}
+
+function canAutomaticallyListen() {
+  return !ghostProtocol && interfaceMode === "voice" && !microphoneBlocked
     && !recognitionFailed && wakeScreen.classList.contains("awake") && !document.hidden;
 }
 
@@ -152,10 +156,16 @@ function scheduleConversation() {
 }
 
 function startPendingConversationListen() {
-  if (!pendingConversationListen || wakeRecognitionStopping) return;
+  if (!pendingConversationListen || wakeRecognitionStopping || commandRecognitionState !== "idle") return;
   pendingConversationListen = false;
-  if (!canStartConversation() || commandRecognitionState !== "idle") return;
+  if (preferences.automaticFollowUp === false || !canAutomaticallyListen()) return;
   startCommandRecognition(true);
+}
+
+function listenAfterQuestion(generation) {
+  if (generation !== conversationGeneration || preferences.automaticFollowUp === false || !canAutomaticallyListen()) return;
+  pendingConversationListen = true;
+  startPendingConversationListen();
 }
 
 function beginConversation(afterWake) {
@@ -173,11 +183,7 @@ function beginConversation(afterWake) {
   assistantStatus.textContent = question;
   addMessage(question);
   rememberConversation("assistant", question);
-  speak(question, () => {
-    if (generation !== conversationGeneration || !canStartConversation()) return;
-    pendingConversationListen = true;
-    startPendingConversationListen();
-  });
+  speak(question, () => listenAfterQuestion(generation));
   scheduleConversation();
 }
 
@@ -361,6 +367,7 @@ function syncPreferenceControls() {
   speechRateValue.value = speechRate.value;
   toneSelect.value = preferences.tone || "warm";
   proactiveConversation.checked = preferences.proactiveConversation !== false;
+  automaticFollowUp.checked = preferences.automaticFollowUp !== false;
   voiceGenderSelect.value = preferences.voiceGender || "female";
   if (preferences.voiceURI && voiceSelect.querySelector(`option[value="${CSS.escape(preferences.voiceURI)}"]`)) {
     voiceSelect.value = preferences.voiceURI;
@@ -926,16 +933,17 @@ function securityCommand(command) {
 
 async function respond(input) {
   cancelConversation();
+  const generation = conversationGeneration;
   pendingResponses += 1;
   try {
-    return await respondToCommand(input);
+    return await respondToCommand(input, generation);
   } finally {
     pendingResponses -= 1;
     scheduleConversation();
   }
 }
 
-async function respondToCommand(input) {
+async function respondToCommand(input, generation) {
   const command = input.trim();
   const normalized = command.toLocaleLowerCase("de-DE");
   let response;
@@ -1162,7 +1170,8 @@ async function respondToCommand(input) {
     ? "Antwort bereit. Die vollständige Antwort steht im Chat."
     : textForSpeech(response);
   addMessage(response);
-  speak(response);
+  const asksQuestion = /\?(?=$|[\s)\]'"”’»])/u.test(textForSpeech(response));
+  speak(response, asksQuestion ? () => listenAfterQuestion(generation) : undefined);
   return response;
 }
 
@@ -1263,6 +1272,7 @@ if (SpeechRecognition) {
     if (interfaceMode === "voice" && !orbMode.classList.contains("speaking")) {
       orbStatus.textContent = recognitionFailed ? "Spracherkennung fehlgeschlagen" : "Sprachmodus bereit";
     }
+    startPendingConversationListen();
     scheduleConversation();
   });
   recognition.addEventListener("error", (event) => {
@@ -1405,11 +1415,12 @@ preferencesForm.addEventListener("submit", (event) => {
     rate: Number(speechRate.value),
     tone: toneSelect.value,
     proactiveConversation: proactiveConversation.checked,
+    automaticFollowUp: automaticFollowUp.checked,
   };
   localStorage.setItem("jarvis-preferences", JSON.stringify(preferences));
   updateVoice();
   cancelConversation();
-  if (!preferences.proactiveConversation) stopAutomaticListening();
+  if (!preferences.automaticFollowUp) stopAutomaticListening();
   scheduleConversation();
   assistantStatus.textContent = "Sprach- und Tonpräferenzen wurden gespeichert.";
 });
