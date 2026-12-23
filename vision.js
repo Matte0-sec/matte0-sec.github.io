@@ -108,10 +108,12 @@ async function getHandLandmarker() {
 
 function getHologramBounds() {
   if (!hologramModel || !faceOverlay.width || !faceOverlay.height) return null;
-  const width = faceOverlay.width * hologramModel.scale;
+  const depth = hologramModel.depth || 0;
+  const perspectiveScale = clamp(1 - (depth * 0.58), 0.28, 1.9);
+  const width = faceOverlay.width * hologramModel.scale * perspectiveScale;
   const height = width * 1.24;
   const centerX = hologramModel.x * faceOverlay.width;
-  const centerY = hologramModel.y * faceOverlay.height;
+  const centerY = (hologramModel.y - (depth * 0.05)) * faceOverlay.height;
   return {
     centerX,
     centerY,
@@ -144,6 +146,7 @@ function updateHologramManipulation(handLandmarks) {
   const cursorX = ((thumb.x + index.x) / 2) * faceOverlay.width;
   const cursorY = ((thumb.y + index.y) / 2) * faceOverlay.height;
   const pinchDistance = Math.hypot((thumb.x - index.x) * faceOverlay.width, (thumb.y - index.y) * faceOverlay.height);
+  const pinchZ = (thumb.z + index.z) / 2;
   const pinchThreshold = Math.max(26, faceOverlay.width * 0.045);
   handCursor = { x: cursorX, y: cursorY };
   handPinching = pinchDistance <= pinchThreshold;
@@ -155,12 +158,19 @@ function updateHologramManipulation(handLandmarks) {
   if (!hologramDrag) {
     const bounds = getHologramBounds();
     if (!bounds || !containsPoint(bounds, cursorX, cursorY)) return;
-    hologramDrag = { offsetX: bounds.centerX - cursorX, offsetY: bounds.centerY - cursorY };
+    hologramDrag = {
+      offsetX: bounds.centerX - cursorX,
+      offsetY: bounds.centerY - cursorY,
+      startPinchZ: pinchZ,
+      startDepth: hologramModel.depth || 0,
+    };
   }
-  const nextX = clamp((cursorX + hologramDrag.offsetX) / faceOverlay.width, 0.14, 0.86);
-  const nextY = clamp((cursorY + hologramDrag.offsetY) / faceOverlay.height, 0.16, 0.84);
+  const nextDepth = clamp(hologramDrag.startDepth + ((pinchZ - hologramDrag.startPinchZ) * 3.4), -0.48, 0.88);
+  const nextX = clamp((cursorX + hologramDrag.offsetX) / faceOverlay.width, 0.04, 0.96);
+  const nextY = clamp((cursorY + hologramDrag.offsetY) / faceOverlay.height, 0.08, 0.94);
   hologramModel.x = nextX;
   hologramModel.y = nextY;
+  hologramModel.depth = nextDepth;
 }
 
 function drawHumanoidCore(bounds) {
@@ -244,13 +254,15 @@ function drawHologramModel() {
   if (!hologramModel) return;
   const bounds = getHologramBounds();
   if (!bounds) return;
+  const depth = hologramModel.depth || 0;
+  const depthOpacity = clamp(0.95 - (depth * 0.42), 0.38, 0.98);
   overlayContext.save();
   overlayContext.strokeStyle = hologramGlow;
   overlayContext.fillStyle = "rgba(77, 190, 255, 0.08)";
   overlayContext.lineWidth = Math.max(2, bounds.width / 130);
   overlayContext.shadowColor = hologramGlow;
-  overlayContext.shadowBlur = Math.max(12, bounds.width / 9);
-  overlayContext.globalAlpha = 0.95;
+  overlayContext.shadowBlur = Math.max(10, (bounds.width / 9) * (1 - (depth * 0.4)));
+  overlayContext.globalAlpha = depthOpacity;
 
   overlayContext.beginPath();
   overlayContext.roundRect(bounds.left, bounds.top, bounds.width, bounds.height, Math.max(12, bounds.width * 0.08));
@@ -265,10 +277,10 @@ function drawHologramModel() {
     overlayContext.stroke();
   }
 
-  overlayContext.globalAlpha = 0.95;
+  overlayContext.globalAlpha = depthOpacity;
   if (hologramModel.texture?.complete) {
     overlayContext.globalCompositeOperation = "screen";
-    overlayContext.globalAlpha = 0.34;
+    overlayContext.globalAlpha = clamp(0.34 - (depth * 0.12), 0.14, 0.4);
     overlayContext.drawImage(
       hologramModel.texture,
       bounds.left + bounds.width * 0.1,
@@ -282,7 +294,7 @@ function drawHologramModel() {
   drawHumanoidCore(bounds);
   drawHandMesh(bounds);
 
-  overlayContext.globalAlpha = 0.9;
+  overlayContext.globalAlpha = clamp(0.9 - (depth * 0.32), 0.36, 0.92);
   overlayContext.fillStyle = "#c8f6ff";
   overlayContext.font = `${Math.max(14, faceOverlay.width / 48)}px Consolas`;
   overlayContext.fillText(hologramModel.label, bounds.left + 14, Math.max(24, bounds.top - 10));
@@ -348,7 +360,7 @@ async function detectObjects() {
     visionState.textContent = personDetections.length
       ? "Person wird für Analyse ausgeblendet"
       : hologramDrag ? "Hologramm wird bewegt" : hologramModel
-        ? "Hologramm aktiv – mit Pinch greifen und verschieben"
+        ? "Hologramm aktiv - Pinch greifen und in Tiefe bewegen"
         : lastDetection ? "Objekt erkannt" : "Suche nach Objekt - Gegenstand näher zeigen";
   }
   animationFrame = requestAnimationFrame(detectObjects);
@@ -517,6 +529,7 @@ window.jarvisObjectVision = {
     hologramModel = {
       x: 0.5,
       y: 0.52,
+      depth: 0,
       scale: wantsHand ? 0.42 : 0.36,
       label: wantsHand ? "HAND-HOLOGRAMM" : `HOLOGRAMM: ${String(target || "OBJEKT").slice(0, 22).toUpperCase()}`,
       texture,
@@ -525,8 +538,8 @@ window.jarvisObjectVision = {
     hologramDrag = null;
     visionState.textContent = "Hologramm aktiv – mit Pinch greifen und verschieben";
     return wantsHand
-      ? "Hand-Hologramm erstellt. Mit Daumen+Zeigefinger zusammen greifen und das Modell verschieben."
-      : "Hologramm erstellt. Mit Daumen+Zeigefinger zusammen greifen und das Modell verschieben.";
+      ? "Hand-Hologramm erstellt. Mit Daumen+Zeigefinger greifen, verschieben und durch Vor-/Zurückbewegung in der Tiefe platzieren."
+      : "Hologramm erstellt. Mit Daumen+Zeigefinger greifen, verschieben und durch Vor-/Zurückbewegung in der Tiefe platzieren.";
   },
   clearHologramModel() {
     hologramModel = null;
