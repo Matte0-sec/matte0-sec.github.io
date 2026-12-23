@@ -1,4 +1,4 @@
-import { FilesetResolver, ObjectDetector } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+import { FilesetResolver, HandLandmarker, ObjectDetector } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 
 const cameraButton = document.querySelector("#cameraButton");
 const cameraFeed = document.querySelector("#cameraFeed");
@@ -8,14 +8,32 @@ const visionState = document.querySelector("#visionState");
 const overlayContext = faceOverlay.getContext("2d");
 
 let detector;
+let handLandmarker;
 let mediaStream;
 let animationFrame;
 let lastVideoTime = -1;
 let lastDetection;
 let personDetections = [];
+let lastHandLandmarks = null;
+let handCursor;
+let handPinching = false;
+let hologramModel = null;
+let hologramDrag = null;
 let cameraBlocked = false;
 let cameraStarting = false;
 let cameraGeneration = 0;
+const hologramGlow = "#6bdcff";
+const HAND_CONNECTIONS = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
+];
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
 
 function getCameraStatus() {
   return cameraBlocked
@@ -72,6 +90,221 @@ async function getDetector() {
   return detector;
 }
 
+async function getHandLandmarker() {
+  if (handLandmarker) return handLandmarker;
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm",
+  );
+  handLandmarker = await HandLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      delegate: "GPU",
+    },
+    runningMode: "VIDEO",
+    numHands: 1,
+  });
+  return handLandmarker;
+}
+
+function getHologramBounds() {
+  if (!hologramModel || !faceOverlay.width || !faceOverlay.height) return null;
+  const width = faceOverlay.width * hologramModel.scale;
+  const height = width * 1.24;
+  const centerX = hologramModel.x * faceOverlay.width;
+  const centerY = hologramModel.y * faceOverlay.height;
+  return {
+    centerX,
+    centerY,
+    width,
+    height,
+    left: centerX - width / 2,
+    right: centerX + width / 2,
+    top: centerY - height / 2,
+    bottom: centerY + height / 2,
+  };
+}
+
+function containsPoint(bounds, pointX, pointY) {
+  return pointX >= bounds.left && pointX <= bounds.right && pointY >= bounds.top && pointY <= bounds.bottom;
+}
+
+function updateHologramManipulation(handLandmarks) {
+  handCursor = undefined;
+  handPinching = false;
+  if (!hologramModel || !handLandmarks || !faceOverlay.width || !faceOverlay.height) {
+    hologramDrag = null;
+    return;
+  }
+  const thumb = handLandmarks[4];
+  const index = handLandmarks[8];
+  if (!thumb || !index) {
+    hologramDrag = null;
+    return;
+  }
+  const cursorX = ((thumb.x + index.x) / 2) * faceOverlay.width;
+  const cursorY = ((thumb.y + index.y) / 2) * faceOverlay.height;
+  const pinchDistance = Math.hypot((thumb.x - index.x) * faceOverlay.width, (thumb.y - index.y) * faceOverlay.height);
+  const pinchThreshold = Math.max(26, faceOverlay.width * 0.045);
+  handCursor = { x: cursorX, y: cursorY };
+  handPinching = pinchDistance <= pinchThreshold;
+
+  if (!handPinching) {
+    hologramDrag = null;
+    return;
+  }
+  if (!hologramDrag) {
+    const bounds = getHologramBounds();
+    if (!bounds || !containsPoint(bounds, cursorX, cursorY)) return;
+    hologramDrag = { offsetX: bounds.centerX - cursorX, offsetY: bounds.centerY - cursorY };
+  }
+  const nextX = clamp((cursorX + hologramDrag.offsetX) / faceOverlay.width, 0.14, 0.86);
+  const nextY = clamp((cursorY + hologramDrag.offsetY) / faceOverlay.height, 0.16, 0.84);
+  hologramModel.x = nextX;
+  hologramModel.y = nextY;
+}
+
+function drawHumanoidCore(bounds) {
+  const { centerX, top, width, height } = bounds;
+  overlayContext.save();
+  overlayContext.strokeStyle = hologramGlow;
+  overlayContext.lineWidth = Math.max(2, width / 120);
+  overlayContext.shadowColor = hologramGlow;
+  overlayContext.shadowBlur = Math.max(8, width / 12);
+  overlayContext.globalAlpha = 0.95;
+  const bottom = top + height;
+  const headRadius = width * 0.15;
+  const neckY = top + headRadius * 2.45;
+  const shoulderY = neckY + height * 0.08;
+  const shoulderHalf = width * 0.4;
+  const hipY = top + height * 0.68;
+  const hipHalf = width * 0.21;
+  const handY = shoulderY + height * 0.23;
+  const armReach = width * 0.58;
+  const kneeY = top + height * 0.9;
+  const footY = bottom - height * 0.03;
+
+  overlayContext.beginPath();
+  overlayContext.arc(centerX, top + headRadius * 1.2, headRadius, 0, Math.PI * 2);
+  overlayContext.stroke();
+
+  overlayContext.beginPath();
+  overlayContext.moveTo(centerX, neckY);
+  overlayContext.bezierCurveTo(centerX - shoulderHalf, shoulderY, centerX - hipHalf, hipY, centerX, bottom - height * 0.12);
+  overlayContext.bezierCurveTo(centerX + hipHalf, hipY, centerX + shoulderHalf, shoulderY, centerX, neckY);
+  overlayContext.stroke();
+
+  overlayContext.beginPath();
+  overlayContext.moveTo(centerX - shoulderHalf, shoulderY);
+  overlayContext.lineTo(centerX - armReach, handY);
+  overlayContext.moveTo(centerX + shoulderHalf, shoulderY);
+  overlayContext.lineTo(centerX + armReach, handY);
+  overlayContext.stroke();
+
+  overlayContext.beginPath();
+  overlayContext.moveTo(centerX, bottom - height * 0.12);
+  overlayContext.lineTo(centerX - width * 0.19, kneeY);
+  overlayContext.lineTo(centerX - width * 0.16, footY);
+  overlayContext.moveTo(centerX, bottom - height * 0.12);
+  overlayContext.lineTo(centerX + width * 0.19, kneeY);
+  overlayContext.lineTo(centerX + width * 0.16, footY);
+  overlayContext.stroke();
+  overlayContext.restore();
+}
+
+function drawHandMesh(bounds) {
+  if (!hologramModel?.mesh?.length) return;
+  overlayContext.save();
+  overlayContext.strokeStyle = "#9be9ff";
+  overlayContext.fillStyle = "#9be9ff";
+  overlayContext.lineWidth = Math.max(1.6, bounds.width / 150);
+  overlayContext.shadowColor = hologramGlow;
+  overlayContext.shadowBlur = Math.max(6, bounds.width / 14);
+  const points = hologramModel.mesh.map((point) => ({
+    x: bounds.centerX + point.x * bounds.width * 0.82,
+    y: bounds.centerY + point.y * bounds.height * 0.82,
+  }));
+  HAND_CONNECTIONS.forEach(([start, end]) => {
+    const from = points[start];
+    const to = points[end];
+    if (!from || !to) return;
+    overlayContext.beginPath();
+    overlayContext.moveTo(from.x, from.y);
+    overlayContext.lineTo(to.x, to.y);
+    overlayContext.stroke();
+  });
+  points.forEach((point) => {
+    overlayContext.beginPath();
+    overlayContext.arc(point.x, point.y, Math.max(1.2, bounds.width / 135), 0, Math.PI * 2);
+    overlayContext.fill();
+  });
+  overlayContext.restore();
+}
+
+function drawHologramModel() {
+  if (!hologramModel) return;
+  const bounds = getHologramBounds();
+  if (!bounds) return;
+  overlayContext.save();
+  overlayContext.strokeStyle = hologramGlow;
+  overlayContext.fillStyle = "rgba(77, 190, 255, 0.08)";
+  overlayContext.lineWidth = Math.max(2, bounds.width / 130);
+  overlayContext.shadowColor = hologramGlow;
+  overlayContext.shadowBlur = Math.max(12, bounds.width / 9);
+  overlayContext.globalAlpha = 0.95;
+
+  overlayContext.beginPath();
+  overlayContext.roundRect(bounds.left, bounds.top, bounds.width, bounds.height, Math.max(12, bounds.width * 0.08));
+  overlayContext.fill();
+  overlayContext.stroke();
+
+  overlayContext.globalAlpha = 0.34;
+  for (let scanY = bounds.top + 6; scanY < bounds.bottom; scanY += 8) {
+    overlayContext.beginPath();
+    overlayContext.moveTo(bounds.left + 5, scanY);
+    overlayContext.lineTo(bounds.right - 5, scanY);
+    overlayContext.stroke();
+  }
+
+  overlayContext.globalAlpha = 0.95;
+  if (hologramModel.texture?.complete) {
+    overlayContext.globalCompositeOperation = "screen";
+    overlayContext.globalAlpha = 0.34;
+    overlayContext.drawImage(
+      hologramModel.texture,
+      bounds.left + bounds.width * 0.1,
+      bounds.top + bounds.height * 0.08,
+      bounds.width * 0.8,
+      bounds.height * 0.84,
+    );
+    overlayContext.globalCompositeOperation = "source-over";
+  }
+
+  drawHumanoidCore(bounds);
+  drawHandMesh(bounds);
+
+  overlayContext.globalAlpha = 0.9;
+  overlayContext.fillStyle = "#c8f6ff";
+  overlayContext.font = `${Math.max(14, faceOverlay.width / 48)}px Consolas`;
+  overlayContext.fillText(hologramModel.label, bounds.left + 14, Math.max(24, bounds.top - 10));
+  overlayContext.restore();
+}
+
+function drawHandCursor() {
+  if (!handCursor) return;
+  overlayContext.save();
+  overlayContext.lineWidth = 2;
+  overlayContext.strokeStyle = handPinching ? "#d4feff" : "#6bdcff";
+  overlayContext.fillStyle = handPinching ? "rgba(212, 254, 255, 0.35)" : "rgba(107, 220, 255, 0.18)";
+  overlayContext.shadowColor = "#8ff2ff";
+  overlayContext.shadowBlur = 12;
+  const radius = handPinching ? 18 : 13;
+  overlayContext.beginPath();
+  overlayContext.arc(handCursor.x, handCursor.y, radius, 0, Math.PI * 2);
+  overlayContext.fill();
+  overlayContext.stroke();
+  overlayContext.restore();
+}
+
 function drawObjects(detections) {
   faceOverlay.width = cameraFeed.videoWidth;
   faceOverlay.height = cameraFeed.videoHeight;
@@ -89,6 +322,8 @@ function drawObjects(detections) {
     overlayContext.strokeRect(originX, originY, width, height);
     overlayContext.fillText(`${label.toUpperCase()} ${Math.round(category.score * 100)}%`, originX, Math.max(24, originY - 12));
   });
+  drawHologramModel();
+  drawHandCursor();
 }
 
 async function detectObjects() {
@@ -97,14 +332,24 @@ async function detectObjects() {
     return;
   }
   if (cameraFeed.currentTime !== lastVideoTime) {
-    const result = detector.detectForVideo(cameraFeed, performance.now());
+    const now = performance.now();
+    const result = detector.detectForVideo(cameraFeed, now);
     lastVideoTime = cameraFeed.currentTime;
     personDetections = result.detections.filter((detection) => detection.categories[0].categoryName === "person");
     lastDetection = result.detections.find((detection) => detection.categories[0].categoryName !== "person");
+    if (handLandmarker) {
+      const handResult = handLandmarker.detectForVideo(cameraFeed, now);
+      lastHandLandmarks = handResult.landmarks?.[0] || null;
+    } else {
+      lastHandLandmarks = null;
+    }
+    updateHologramManipulation(lastHandLandmarks);
     drawObjects(lastDetection ? [lastDetection] : []);
     visionState.textContent = personDetections.length
       ? "Person wird für Analyse ausgeblendet"
-      : lastDetection ? "Objekt erkannt" : "Suche nach Objekt - Gegenstand näher zeigen";
+      : hologramDrag ? "Hologramm wird bewegt" : hologramModel
+        ? "Hologramm aktiv – mit Pinch greifen und verschieben"
+        : lastDetection ? "Objekt erkannt" : "Suche nach Objekt - Gegenstand näher zeigen";
   }
   animationFrame = requestAnimationFrame(detectObjects);
 }
@@ -118,6 +363,11 @@ function stopCamera() {
   overlayContext.clearRect(0, 0, faceOverlay.width, faceOverlay.height);
   lastDetection = undefined;
   personDetections = [];
+  lastHandLandmarks = null;
+  handCursor = undefined;
+  handPinching = false;
+  hologramDrag = null;
+  hologramModel = null;
   cameraView.classList.remove("active");
   cameraButton.textContent = "Kamera starten";
   visionState.textContent = cameraBlocked ? "Kamera für Jarvis gesperrt" : "Bereit";
@@ -161,6 +411,11 @@ async function startCamera() {
     updateCameraStatus();
     await getDetector();
     if (generation !== cameraGeneration || cameraBlocked) return;
+    try {
+      await getHandLandmarker();
+    } catch (error) {
+      console.error("Handtracking konnte nicht geladen werden.", error);
+    }
     lastVideoTime = -1;
     detectObjects();
   } catch (error) {
@@ -224,6 +479,60 @@ window.jarvisObjectVision = {
       captureContext.fillRect(originX * scale, originY * scale, width * scale, height * scale);
     });
     return captureCanvas.toDataURL("image/jpeg", 0.82);
+  },
+  createHologramModel(target = "objekt") {
+    if (!mediaStream || !cameraFeed.videoWidth || !cameraFeed.videoHeight) {
+      return "Die Kamera ist nicht aktiv. Starten Sie zuerst den Objektscanner.";
+    }
+    const normalizedTarget = String(target || "objekt").trim().toLocaleLowerCase("de-DE");
+    const wantsHand = /\b(hand|hände|ha[ae]nde)\b/.test(normalizedTarget);
+    let mesh = null;
+    if (wantsHand) {
+      if (!lastHandLandmarks) {
+        return "Ich sehe noch keine Hand klar genug. Halten Sie die Hand ruhig in die Bildmitte und versuchen Sie es erneut.";
+      }
+      const minX = Math.min(...lastHandLandmarks.map((point) => point.x));
+      const maxX = Math.max(...lastHandLandmarks.map((point) => point.x));
+      const minY = Math.min(...lastHandLandmarks.map((point) => point.y));
+      const maxY = Math.max(...lastHandLandmarks.map((point) => point.y));
+      const spanX = Math.max(0.12, maxX - minX);
+      const spanY = Math.max(0.12, maxY - minY);
+      mesh = lastHandLandmarks.map((point) => ({
+        x: ((point.x - minX) / spanX) - 0.5,
+        y: ((point.y - minY) / spanY) - 0.5,
+      }));
+    }
+
+    const snapshot = document.createElement("canvas");
+    snapshot.width = Math.min(640, cameraFeed.videoWidth);
+    snapshot.height = Math.round(snapshot.width * (cameraFeed.videoHeight / cameraFeed.videoWidth));
+    const snapshotContext = snapshot.getContext("2d");
+    snapshotContext.drawImage(cameraFeed, 0, 0, snapshot.width, snapshot.height);
+    snapshotContext.globalCompositeOperation = "source-atop";
+    snapshotContext.fillStyle = "rgba(86, 204, 255, 0.35)";
+    snapshotContext.fillRect(0, 0, snapshot.width, snapshot.height);
+    const texture = new Image();
+    texture.src = snapshot.toDataURL("image/png");
+
+    hologramModel = {
+      x: 0.5,
+      y: 0.52,
+      scale: wantsHand ? 0.42 : 0.36,
+      label: wantsHand ? "HAND-HOLOGRAMM" : `HOLOGRAMM: ${String(target || "OBJEKT").slice(0, 22).toUpperCase()}`,
+      texture,
+      mesh,
+    };
+    hologramDrag = null;
+    visionState.textContent = "Hologramm aktiv – mit Pinch greifen und verschieben";
+    return wantsHand
+      ? "Hand-Hologramm erstellt. Mit Daumen+Zeigefinger zusammen greifen und das Modell verschieben."
+      : "Hologramm erstellt. Mit Daumen+Zeigefinger zusammen greifen und das Modell verschieben.";
+  },
+  clearHologramModel() {
+    hologramModel = null;
+    hologramDrag = null;
+    visionState.textContent = mediaStream ? "Bereit" : "Kamera offline";
+    return "Hologramm wurde entfernt.";
   },
   describe() {
     if (!mediaStream) return null;
