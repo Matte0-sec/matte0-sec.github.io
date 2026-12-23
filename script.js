@@ -901,8 +901,12 @@ function isObjectQuestion(command) {
 }
 
 function getHologramModelTarget(command) {
-  const match = command.match(/^(?:erstelle|erzeuge|generiere|mach(?:e)?)\s+(?:ein\s+)?(?:3d|3-d)?\s*(?:modell|hologramm)(?:\s+von)?\s+(.+?)\s*[?.!]*$/i);
-  return match?.[1].trim() || null;
+  const cleanCommand = command.trim().replace(/[?.!]+$/, "");
+  const directMatch = cleanCommand.match(/^(?:erstelle|erzeuge|generiere|mach(?:e)?|baue)\s+(?:mir\s+)?(?:ein\s+)?(?:3d|3-d)?\s*(?:modell|hologramm)(?:\s+von)?\s+(.+)$/i);
+  if (directMatch?.[1]) return directMatch[1].trim();
+  const reverseMatch = cleanCommand.match(/^(?:3d|3-d)?\s*(?:modell|hologramm)\s+(?:erstellen|machen|bauen|generieren)(?:\s+von)?\s+(.+)$/i);
+  if (reverseMatch?.[1]) return reverseMatch[1].trim();
+  return null;
 }
 
 function isClearHologramCommand(command) {
