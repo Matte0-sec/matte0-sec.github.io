@@ -69,6 +69,9 @@ let wakeRestartTimer;
 let wakeRecognitionActive = false;
 let wakeRecognitionBlocked = false;
 let wakeRecognitionStopping = false;
+let wakeCommandUntil = 0;
+let lastSpeechEnd = 0;
+let deferredCommandStart;
 let interfaceMode = "voice";
 let preferences = JSON.parse(localStorage.getItem("jarvis-preferences") || "{}");
 let ghostProtocol = sessionStorage.getItem("jarvis-ghost-protocol") === "true";
@@ -203,6 +206,61 @@ function stopWakeListener() {
   }
 }
 
+function canListenForWakeWord() {
+  return !microphoneBlocked && !ghostProtocol && !omegaProtocol && !wakeRecognitionBlocked;
+}
+
+function resumeWakeListener() {
+  clearTimeout(wakeRestartTimer);
+  wakeRestartTimer = window.setTimeout(() => {
+    if (canListenForWakeWord() && !wakeRecognition && !wakeRecognitionStopping && commandRecognitionState === "idle") {
+      startWakeListener();
+    }
+  }, 300);
+}
+
+function startDeferredCommandRecognition() {
+  if (!deferredCommandStart) {
+    startPendingConversationListen();
+    return;
+  }
+  const { automatic } = deferredCommandStart;
+  deferredCommandStart = undefined;
+  startCommandRecognition(automatic);
+}
+
+function assistantIsBusy() {
+  return pendingResponses > 0 || Date.now() - lastSpeechEnd < 600
+    || ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending));
+}
+
+// Läuft das Wake-Word-Mikrofon dauerhaft, reagiert Jarvis nur auf Sätze mit "Jarvis"
+// oder auf den Satz direkt nach einem einzelnen "Jarvis".
+function handleWakeUtterance(transcript) {
+  const match = transcript.match(/\bjarvis\b[\s,.:;!?-]*/i);
+  let command;
+  if (match) {
+    const before = transcript.slice(0, match.index).replace(/[\s,.:;!?-]+$/, "").replace(/^(hey|hallo|hi|ok|okay)$/i, "");
+    command = transcript.slice(match.index + match[0].length).trim() || before;
+  } else if (Date.now() < wakeCommandUntil) {
+    command = transcript;
+  } else {
+    return;
+  }
+  if (!command) {
+    wakeCommandUntil = Date.now() + 15000;
+    assistantStatus.textContent = "Ich höre zu ...";
+    if (interfaceMode === "voice") orbStatus.textContent = "Jarvis hört zu";
+    speak("Ja?", () => {
+      wakeCommandUntil = Date.now() + 8000;
+    });
+    return;
+  }
+  wakeCommandUntil = 0;
+  addMessage(command, "user");
+  respond(command);
+}
+
 function activateJarvis() {
   if (ghostProtocol) return;
   stopWakeListener();
@@ -240,6 +298,7 @@ function setGhostProtocol(enabled) {
   setInterfaceMode("text");
   wakeScreen.classList.toggle("awake", enabled || microphoneBlocked);
   promptInput.focus();
+  if (!enabled) resumeWakeListener();
 }
 
 function setOmegaProtocol(enabled) {
@@ -255,6 +314,8 @@ function setOmegaProtocol(enabled) {
     setInterfaceMode("text");
     wakeScreen.classList.add("awake");
     loadWebsiteStatus();
+  } else {
+    resumeWakeListener();
   }
 }
 
@@ -265,7 +326,7 @@ function isGhostProtocolCommand(command) {
 }
 
 function startWakeListener() {
-  if (microphoneBlocked || ghostProtocol || wakeRecognitionActive) return;
+  if (microphoneBlocked || ghostProtocol || wakeRecognitionActive || wakeRecognition || wakeRecognitionStopping) return;
   const WakeRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!WakeRecognition) {
     wakeStatus.textContent = "Sprachstart wird von diesem Browser nicht unterstützt";
@@ -289,13 +350,18 @@ function startWakeListener() {
     wakeScreen.classList.add("listening");
   });
   recognition.addEventListener("result", (event) => {
-    const transcript = Array.from(event.results)
-      .slice(event.resultIndex)
-      .map((result) => result[0].transcript)
-      .join(" ")
-      .toLocaleLowerCase("de-DE");
-    if (/\bjarvis\b/.test(transcript)) {
-      activateJarvis();
+    const awake = wakeScreen.classList.contains("awake");
+    for (let index = event.resultIndex; index < event.results.length; index += 1) {
+      const result = event.results[index];
+      const transcript = result[0].transcript.trim();
+      if (!awake) {
+        if (/\bjarvis\b/i.test(transcript)) {
+          activateJarvis();
+          return;
+        }
+      } else if (result.isFinal && !assistantIsBusy()) {
+        handleWakeUtterance(transcript);
+      }
     }
   });
   recognition.addEventListener("error", (event) => {
@@ -310,18 +376,18 @@ function startWakeListener() {
   recognition.addEventListener("end", () => {
     if (wakeRecognitionStopping) {
       wakeRecognitionStopping = false;
-      startPendingConversationListen();
+      startDeferredCommandRecognition();
     }
     if (wakeRecognition !== recognition) return;
+    wakeRecognition = undefined;
     wakeRecognitionActive = false;
-    if (!wakeRecognitionBlocked && !ghostProtocol && !wakeScreen.classList.contains("awake")) {
-      wakeRestartTimer = window.setTimeout(startWakeListener, 700);
-    }
+    resumeWakeListener();
   });
 
   try {
     recognition.start();
   } catch {
+    wakeRecognition = undefined;
     wakeRecognitionActive = false;
     wakeRecognitionBlocked = true;
     wakeScreen.classList.remove("listening");
@@ -608,11 +674,13 @@ function speak(text, onEnd) {
     }
   });
   utterance.addEventListener("end", () => {
+    lastSpeechEnd = Date.now();
     orbMode.classList.remove("speaking");
     if (interfaceMode === "voice") orbStatus.textContent = "Sprachmodus bereit";
     if (!speechFailed && onEnd) onEnd();
   });
   utterance.addEventListener("error", (event) => {
+    lastSpeechEnd = Date.now();
     speechFailed = true;
     orbMode.classList.remove("speaking");
     if (event.error === "canceled" || event.error === "interrupted") return;
@@ -926,6 +994,7 @@ function securityCommand(command) {
     }
   }
   updateSecurityMicrophone();
+  if (!blocked) resumeWakeListener();
   return blocked
     ? "Mikrofon für Jarvis gesperrt. Zum Freigeben den Befehl eintippen."
     : "Mikrofon für Jarvis freigegeben. Starten Sie die Spracheingabe bei Bedarf erneut.";
@@ -1227,7 +1296,13 @@ document.querySelector("#clearNotes").addEventListener("click", () => {
 
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 function startCommandRecognition(automatic = false) {
-  if (microphoneBlocked || !commandRecognition || commandRecognitionState !== "idle" || wakeRecognitionStopping) return;
+  if (microphoneBlocked || !commandRecognition || commandRecognitionState !== "idle") return;
+  if (wakeRecognition || wakeRecognitionStopping) {
+    // Zwei Erkennungen gleichzeitig sind nicht möglich: erst den Dauer-Lauscher beenden.
+    deferredCommandStart = { automatic };
+    if (wakeRecognition) stopWakeListener();
+    return;
+  }
   try {
     recognitionFailed = false;
     automaticListening = automatic;
@@ -1274,6 +1349,7 @@ if (SpeechRecognition) {
     }
     startPendingConversationListen();
     scheduleConversation();
+    resumeWakeListener();
   });
   recognition.addEventListener("error", (event) => {
     if (event.error === "aborted") return;
