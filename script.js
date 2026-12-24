@@ -913,6 +913,20 @@ function isClearHologramCommand(command) {
   return /^(?:entferne|lösche|deaktiviere|schließe)\s+(?:das\s+)?(?:3d|3-d)?\s*(?:modell|hologramm)\s*[?.!]*$/i.test(command);
 }
 
+function isOpenHoloLauncherCommand(command) {
+  const normalized = command.trim().toLocaleLowerCase("de-DE");
+  return /(öffne|starte|aktiviere|zeige)/.test(normalized)
+    && /(holo|hologramm|luft)/.test(normalized)
+    && /(app|launcher)/.test(normalized);
+}
+
+function isCloseHoloLauncherCommand(command) {
+  const normalized = command.trim().toLocaleLowerCase("de-DE");
+  return /(schließe|beende|deaktiviere|verstecke|ausblenden|entferne)/.test(normalized)
+    && /(holo|hologramm|luft)/.test(normalized)
+    && /(app|launcher)/.test(normalized);
+}
+
 function getImageSearchQuery(command) {
   const match = command.match(/^(?:suche|zeig(?:e)?|finde)\s+(?:mir\s+)?(?:ein|eine|das|den)?\s*(?:gutes?\s+)?bild(?:er)?\s+(?:von|zu)?\s*(.+)$/i);
   return match?.[1].trim().replace(/[?.!]+$/, "") || null;
@@ -1139,6 +1153,10 @@ async function respondToCommand(input, generation) {
     const target = getHologramModelTarget(command);
     response = window.jarvisObjectVision?.createHologramModel?.(target)
       || "Das Kameramodul ist nicht verfügbar.";
+  } else if (isOpenHoloLauncherCommand(command)) {
+    response = window.jarvisObjectVision?.openHoloLauncher?.() || "Das Kameramodul ist nicht verfügbar.";
+  } else if (isCloseHoloLauncherCommand(command)) {
+    response = window.jarvisObjectVision?.closeHoloLauncher?.() || "Das Kameramodul ist nicht verfügbar.";
   } else if (isObjectQuestion(normalized)) {
     const image = window.jarvisObjectVision?.capture();
     if (!image) {
@@ -1408,6 +1426,20 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("jarvis-camera-status", (event) => {
   securityCameraStatus.textContent = event.detail;
+});
+window.addEventListener("jarvis-holo-launcher-action", async (event) => {
+  const action = event.detail?.action;
+  const target = event.detail?.target;
+  const label = event.detail?.label || "App";
+  if (!action) return;
+  assistantStatus.textContent = `Holo-Launcher startet ${label} ...`;
+  try {
+    await runDesktopAction(action, target);
+    addMessage(`Holo-Launcher: ${label} wurde gestartet.`);
+  } catch {
+    desktopState.textContent = "nicht verbunden";
+    addMessage(`Holo-Launcher: ${label} konnte nicht gestartet werden. Prüfen Sie den lokalen Desktop-Dienst.`);
+  }
 });
 securityOpenButton.addEventListener("click", () => {
   if (!omegaProtocol) return;

@@ -19,6 +19,10 @@ let handCursor;
 let handPinching = false;
 let hologramModel = null;
 let hologramDrag = null;
+let holoLauncherActive = false;
+let holoLauncherHoverIndex = -1;
+let holoLauncherPinchLatch = false;
+let holoLauncherLastTrigger = 0;
 let cameraBlocked = false;
 let cameraStarting = false;
 let cameraGeneration = 0;
@@ -29,6 +33,14 @@ const HAND_CONNECTIONS = [
   [5, 9], [9, 10], [10, 11], [11, 12],
   [9, 13], [13, 14], [14, 15], [15, 16],
   [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
+];
+const HOLO_LAUNCHER_BUTTONS = [
+  { label: "VS CODE", action: "vscode" },
+  { label: "TEAMS", action: "teams" },
+  { label: "WHATSAPP", action: "whatsapp" },
+  { label: "DATEIEN", action: "files" },
+  { label: "RECHNER", action: "calculator" },
+  { label: "SETTINGS", action: "settings" },
 ];
 
 function clamp(value, min, max) {
@@ -133,14 +145,18 @@ function containsPoint(bounds, pointX, pointY) {
 function updateHologramManipulation(handLandmarks) {
   handCursor = undefined;
   handPinching = false;
-  if (!hologramModel || !handLandmarks || !faceOverlay.width || !faceOverlay.height) {
+  if (!handLandmarks || !faceOverlay.width || !faceOverlay.height) {
     hologramDrag = null;
+    holoLauncherHoverIndex = -1;
+    if (!handPinching) holoLauncherPinchLatch = false;
     return;
   }
   const thumb = handLandmarks[4];
   const index = handLandmarks[8];
   if (!thumb || !index) {
     hologramDrag = null;
+    holoLauncherHoverIndex = -1;
+    if (!handPinching) holoLauncherPinchLatch = false;
     return;
   }
   const cursorX = ((thumb.x + index.x) / 2) * faceOverlay.width;
@@ -150,6 +166,16 @@ function updateHologramManipulation(handLandmarks) {
   const pinchThreshold = Math.max(26, faceOverlay.width * 0.045);
   handCursor = { x: cursorX, y: cursorY };
   handPinching = pinchDistance <= pinchThreshold;
+  updateHoloLauncherInteraction();
+
+  if (!hologramModel) {
+    hologramDrag = null;
+    return;
+  }
+  if (holoLauncherActive && holoLauncherHoverIndex !== -1) {
+    hologramDrag = null;
+    return;
+  }
 
   if (!handPinching) {
     hologramDrag = null;
@@ -171,6 +197,59 @@ function updateHologramManipulation(handLandmarks) {
   hologramModel.x = nextX;
   hologramModel.y = nextY;
   hologramModel.depth = nextDepth;
+}
+
+function getHoloLauncherLayout() {
+  if (!faceOverlay.width || !faceOverlay.height) return null;
+  const width = Math.min(350, faceOverlay.width * 0.46);
+  const buttonGap = Math.max(8, width * 0.024);
+  const headerHeight = Math.max(32, width * 0.115);
+  const buttonHeight = Math.max(36, width * 0.15);
+  const buttonWidth = (width - buttonGap * 3) / 2;
+  const rows = Math.ceil(HOLO_LAUNCHER_BUTTONS.length / 2);
+  const height = headerHeight + buttonGap + rows * buttonHeight + (rows + 1) * buttonGap;
+  const left = faceOverlay.width - width - Math.max(24, faceOverlay.width * 0.04);
+  const top = Math.max(24, faceOverlay.height * 0.13);
+  const buttons = HOLO_LAUNCHER_BUTTONS.map((button, index) => {
+    const column = index % 2;
+    const row = Math.floor(index / 2);
+    const x = left + buttonGap + (column * (buttonWidth + buttonGap));
+    const y = top + headerHeight + buttonGap + (row * (buttonHeight + buttonGap));
+    return { ...button, x, y, width: buttonWidth, height: buttonHeight };
+  });
+  return {
+    left,
+    top,
+    width,
+    height,
+    headerHeight,
+    buttons,
+  };
+}
+
+function updateHoloLauncherInteraction() {
+  holoLauncherHoverIndex = -1;
+  if (!holoLauncherActive || !handCursor) {
+    if (!handPinching) holoLauncherPinchLatch = false;
+    return;
+  }
+  const layout = getHoloLauncherLayout();
+  if (!layout) return;
+  holoLauncherHoverIndex = layout.buttons.findIndex((button) => containsPoint(button, handCursor.x, handCursor.y));
+  if (!handPinching) {
+    holoLauncherPinchLatch = false;
+    return;
+  }
+  if (holoLauncherPinchLatch || holoLauncherHoverIndex === -1) return;
+  if (Date.now() - holoLauncherLastTrigger < 850) {
+    holoLauncherPinchLatch = true;
+    return;
+  }
+  const selectedButton = layout.buttons[holoLauncherHoverIndex];
+  holoLauncherPinchLatch = true;
+  holoLauncherLastTrigger = Date.now();
+  visionState.textContent = `Holo-Launcher startet ${selectedButton.label} ...`;
+  window.dispatchEvent(new CustomEvent("jarvis-holo-launcher-action", { detail: selectedButton }));
 }
 
 function drawHumanoidCore(bounds) {
@@ -301,6 +380,45 @@ function drawHologramModel() {
   overlayContext.restore();
 }
 
+function drawHoloLauncher() {
+  if (!holoLauncherActive) return;
+  const layout = getHoloLauncherLayout();
+  if (!layout) return;
+  overlayContext.save();
+  overlayContext.strokeStyle = "rgba(107, 220, 255, 0.9)";
+  overlayContext.fillStyle = "rgba(1, 23, 36, 0.74)";
+  overlayContext.shadowColor = "rgba(107, 220, 255, 0.7)";
+  overlayContext.shadowBlur = 18;
+  overlayContext.lineWidth = 2;
+  overlayContext.beginPath();
+  overlayContext.roundRect(layout.left, layout.top, layout.width, layout.height, 14);
+  overlayContext.fill();
+  overlayContext.stroke();
+
+  overlayContext.fillStyle = "#bff7ff";
+  overlayContext.font = `${Math.max(13, faceOverlay.width / 60)}px Consolas`;
+  overlayContext.fillText("HOLO APP LAUNCHER", layout.left + 14, layout.top + layout.headerHeight * 0.68);
+
+  layout.buttons.forEach((button, index) => {
+    const active = index === holoLauncherHoverIndex;
+    overlayContext.fillStyle = active ? "rgba(133, 239, 255, 0.32)" : "rgba(8, 51, 74, 0.8)";
+    overlayContext.strokeStyle = active ? "#dffcff" : "rgba(107, 220, 255, 0.6)";
+    overlayContext.shadowBlur = active ? 16 : 8;
+    overlayContext.beginPath();
+    overlayContext.roundRect(button.x, button.y, button.width, button.height, 10);
+    overlayContext.fill();
+    overlayContext.stroke();
+    overlayContext.fillStyle = "#d8f8ff";
+    overlayContext.font = `${Math.max(12, faceOverlay.width / 65)}px Consolas`;
+    overlayContext.textAlign = "center";
+    overlayContext.textBaseline = "middle";
+    overlayContext.fillText(button.label, button.x + button.width / 2, button.y + button.height / 2);
+    overlayContext.textAlign = "start";
+    overlayContext.textBaseline = "alphabetic";
+  });
+  overlayContext.restore();
+}
+
 function drawHandCursor() {
   if (!handCursor) return;
   overlayContext.save();
@@ -335,6 +453,7 @@ function drawObjects(detections) {
     overlayContext.fillText(`${label.toUpperCase()} ${Math.round(category.score * 100)}%`, originX, Math.max(24, originY - 12));
   });
   drawHologramModel();
+  drawHoloLauncher();
   drawHandCursor();
 }
 
@@ -359,6 +478,8 @@ async function detectObjects() {
     drawObjects(lastDetection ? [lastDetection] : []);
     visionState.textContent = personDetections.length
       ? "Person wird für Analyse ausgeblendet"
+      : holoLauncherActive && handPinching && holoLauncherHoverIndex !== -1 ? "Holo-Launcher: App wird ausgewählt"
+      : holoLauncherActive ? "Holo-Launcher aktiv - App per Pinch wählen"
       : hologramDrag ? "Hologramm wird bewegt" : hologramModel
         ? "Hologramm aktiv - Pinch greifen und in Tiefe bewegen"
         : lastDetection ? "Objekt erkannt" : "Suche nach Objekt - Gegenstand näher zeigen";
@@ -380,6 +501,9 @@ function stopCamera() {
   handPinching = false;
   hologramDrag = null;
   hologramModel = null;
+  holoLauncherActive = false;
+  holoLauncherHoverIndex = -1;
+  holoLauncherPinchLatch = false;
   cameraView.classList.remove("active");
   cameraButton.textContent = "Kamera starten";
   visionState.textContent = cameraBlocked ? "Kamera für Jarvis gesperrt" : "Bereit";
@@ -546,6 +670,21 @@ window.jarvisObjectVision = {
     hologramDrag = null;
     visionState.textContent = mediaStream ? "Bereit" : "Kamera offline";
     return "Hologramm wurde entfernt.";
+  },
+  openHoloLauncher() {
+    if (!mediaStream) return "Die Kamera ist nicht aktiv. Starten Sie zuerst den Objektscanner.";
+    holoLauncherActive = true;
+    holoLauncherHoverIndex = -1;
+    holoLauncherPinchLatch = false;
+    visionState.textContent = "Holo-Launcher aktiv - App per Pinch wählen";
+    return "Holo App-Launcher aktiviert. Zeigen Sie mit der Hand auf einen Button und greifen Sie per Pinch.";
+  },
+  closeHoloLauncher() {
+    holoLauncherActive = false;
+    holoLauncherHoverIndex = -1;
+    holoLauncherPinchLatch = false;
+    visionState.textContent = mediaStream ? "Bereit" : "Kamera offline";
+    return "Holo App-Launcher wurde geschlossen.";
   },
   describe() {
     if (!mediaStream) return null;
