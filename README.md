@@ -38,6 +38,8 @@ Für den Programmiermodus wird zusätzlich Ollama mit dem Modell
 `qwen2.5-coder:3b` benötigt. Apps wie VS Code oder Teams müssen auf dem
 jeweiligen PC installiert sein. Ohne optionale Komponenten sind nur die
 entsprechenden Funktionen nicht verfügbar.
+Der Programmiermodus priorisiert standardmäßig HTML, CSS und JavaScript, wenn
+keine Programmiersprache ausdrücklich angegeben wird.
 
 Wenn der Dienst nicht startet, das separate PowerShell-Fenster auf Fehler prüfen
 und sicherstellen, dass Port 51827 auf dem zweiten PC nicht anderweitig belegt

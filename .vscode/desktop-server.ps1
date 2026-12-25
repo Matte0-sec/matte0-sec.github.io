@@ -167,7 +167,7 @@ function Invoke-QwenCoder($prompt) {
     messages = @(
       @{
         role = "system"
-        content = "Du bist Qwen Coder in Jarvis. Hilf bei Programmierung, Debugging und technischen Erklärungen. Antworte auf Deutsch, präzise und praktisch. Wenn Code nötig ist, liefere ein kleines vollständiges Beispiel. Erfinde keine Testergebnisse oder APIs."
+        content = "Du bist Qwen Coder in Jarvis. Hilf bei Programmierung, Debugging und technischen Erklärungen. Antworte auf Deutsch, präzise und praktisch. Priorisiere standardmäßig Webentwicklung mit HTML, CSS und JavaScript; wenn der Nutzer keine Sprache angibt, liefere eine Lösung in HTML/CSS/JavaScript. Wenn Code nötig ist, liefere ein kleines vollständiges Beispiel. Erfinde keine Testergebnisse oder APIs."
       },
       @{ role = "user"; content = $prompt }
     )
