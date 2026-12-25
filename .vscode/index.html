@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#071315">
+    <title>JARVIS | Persönlicher Assistent</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
+    <script type="module" src="vision.js"></script>
+    <link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body>
+    <section class="wake-screen" id="wakeScreen" aria-live="polite">
+        <p id="wakeStatus">Sag „Jarvis“ oder „Jarvis, bist du wach?“</p>
+        <button id="wakeRetry" type="button" hidden>Mikrofon aktivieren</button>
+    </section>
+    <section class="orb-mode" id="orbMode" aria-label="Jarvis Sprachmodus" hidden>
+        <div class="orb-readout" id="orbStatus">Sprachmodus bereit</div>
+        <button class="jarvis-orb" id="jarvisOrb" type="button" aria-label="Jarvis zuhören lassen">
+            <span class="orb-shell"></span>
+            <span class="orb-grid"></span>
+            <span class="orb-ring orb-ring-one"></span>
+            <span class="orb-ring orb-ring-two"></span>
+            <span class="orb-core"></span>
+            <span class="orb-sparks"></span>
+        </button>
+        <p class="orb-hint">Kugel berühren, um mit Jarvis zu sprechen.<br>Nach einer Frage hört Jarvis kurz automatisch zu. Abschaltbar in den Einstellungen im Textmodus.</p>
+    </section>
+    <main class="app-shell">
+        <aside class="omega-sidebar" aria-label="Omega Navigation">
+            <div class="omega-brand"><span>Ω</span><strong>JARVIS</strong><small>OMEGA MODE</small></div>
+            <p>OMEGA CONTROL</p>
+            <button type="button" data-command="Wie spät ist es?">Dashboard</button>
+            <button type="button" data-command="Aktiviere Ghost Protocol">Ghost Modus</button>
+            <button type="button" data-command="Programmiermodus: ">Projekte</button>
+            <button type="button" data-command="Notiz: ">Notizen</button>
+            <button type="button" data-command="Öffne Dateien">Dateien</button>
+            <button type="button" id="securityOpenButton">Security Terminal</button>
+            <button type="button" data-command="Was kannst du?">Tools</button>
+        </aside>
+        <header class="topbar">
+            <div class="identity">
+                <span class="identity-mark" aria-hidden="true">J</span>
+                <div>
+                    <p class="eyebrow">Persönliches Assistenzsystem</p>
+                    <h1>JARVIS</h1>
+                </div>
+            </div>
+            <div class="system-state" aria-label="Systemstatus: betriebsbereit">
+                <span class="status-light"></span>
+                <span>Betriebsbereit</span>
+                <button class="settings-button" id="preferencesButton" type="button" aria-label="Sprach- und Tonpräferenzen" title="Sprach- und Tonpräferenzen">&#9881;</button>
+            </div>
+        </header>
+
+        <section class="command-deck" aria-labelledby="greeting-title">
+            <div class="radar" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="greeting">
+                <p class="eyebrow">System bereit</p>
+                <h2 id="greeting-title">Guten Tag.</h2>
+                <p id="assistantStatus">Wie darf ich Sie unterstützen?</p>
+            </div>
+            <div class="clock" aria-label="Aktuelle Uhrzeit">
+                <time id="time">--:--</time>
+                <span id="date">--</span>
+            </div>
+        </section>
+
+        <section class="omega-mission" aria-label="Omega Mission Control">
+            <div class="omega-mission-heading"><span>◉</span><div><p>OMEGA MISSION CONTROL</p><small>PLANEN · KOORDINIEREN · AUSFÜHREN · OPTIMIEREN</small></div><button class="secondary-button training-open" id="trainingOpenButton" type="button">Cybersecurity-Übung starten</button></div>
+            <div class="omega-core" aria-hidden="true"><span>Ω</span><small>OMEGA CORE<br>AKTIV</small></div>
+            <div class="omega-module-list">
+                <p>SYSTEM MODULE</p>
+                <span>AI CORE <b>AKTIV</b></span>
+                <span>SKILL REGISTRY <b>8 / 12</b></span>
+                <span>SAFETY LAYER <b>AKTIV</b></span>
+                <span>MEMORY <b>AKTIV</b></span>
+            </div>
+        </section>
+
+        <section class="omega-websites" aria-label="Verwaltete Webseiten">
+            <div class="omega-section-heading">
+                <div><p>WEBSITE CONTROL</p><small>VERWALTETE EIGENE PROJEKTE</small></div>
+                <button class="secondary-button" id="refreshWebsitesButton" type="button">Status prüfen</button>
+            </div>
+            <article class="website-card">
+                <div>
+                    <span class="website-status" id="jarvisWebsiteLight"></span>
+                    <strong>Jarvis</strong>
+                    <small id="jarvisWebsiteRepo">Matte0-sec/Jarvis</small>
+                </div>
+                <p id="jarvisWebsiteStatus">Status wird im Omega Modus geprüft.</p>
+                <div class="website-actions">
+                    <button class="secondary-button" id="openJarvisWebsiteButton" type="button">Seite öffnen</button>
+                    <a id="jarvisRepositoryLink" href="https://github.com/Matte0-sec/Jarvis" target="_blank" rel="noopener">Repository</a>
+                </div>
+            </article>
+            <article class="website-card">
+                <div>
+                    <span class="website-status" id="scienceWebsiteLight"></span>
+                    <strong>Naturwissenschaften</strong>
+                    <small id="scienceWebsiteRepo">Matte0-sec/Naturwissenschaften</small>
+                </div>
+                <p id="scienceWebsiteStatus">Status wird im Omega Modus geprüft.</p>
+                <div class="website-actions">
+                    <button class="secondary-button" id="openScienceWebsiteButton" type="button">Seite öffnen</button>
+                    <a id="scienceRepositoryLink" href="https://github.com/Matte0-sec/Naturwissenschaften" target="_blank" rel="noopener">Repository</a>
+                </div>
+            </article>
+        </section>
+
+        <section class="security-terminal" id="securityTerminal" aria-labelledby="securityTitle" hidden>
+            <div class="security-heading">
+                <div>
+                    <p class="eyebrow">OMEGA SECURITY // LOKALE SITZUNG</p>
+                    <h2 id="securityTitle">Security Terminal</h2>
+                </div>
+                <button class="secondary-button" id="securityCloseButton" type="button">Schließen</button>
+            </div>
+            <p class="security-scope">Steuert nur Kamera und Mikrofon dieser Jarvis-Seite, nicht andere Apps oder Windows.</p>
+            <div class="security-status" aria-live="polite">
+                <span>MIKROFON <strong id="securityMicStatus">Wird geprüft</strong></span>
+                <span>KAMERA <strong id="securityCameraStatus">Wird geprüft</strong></span>
+            </div>
+            <p class="security-help">Befehle: „Mikrofon ausschalten“, „Kamera ausschalten“, „Mikrofon einschalten“, „Kamera einschalten“</p>
+            <p class="security-help">Nach dem Ausschalten des Mikrofons den Einschaltbefehl eintippen. Die Kamera danach bei Bedarf am Objektscanner starten.</p>
+            <p class="security-output" id="securityOutput" role="status">Terminal bereit.</p>
+            <form class="security-form" id="securityForm">
+                <label class="sr-only" for="securityInput">Security-Befehl</label>
+                <span aria-hidden="true">&gt;_</span>
+                <input id="securityInput" type="text" autocomplete="off" placeholder="Befehl eingeben ...">
+                <button class="secondary-button" type="submit">Ausführen</button>
+            </form>
+        </section>
+
+        <section class="vision-panel" aria-labelledby="vision-title">
+            <div class="vision-heading">
+                <div>
+                    <p class="eyebrow">Visuelles Erkennungssystem</p>
+                    <h2 id="vision-title">Objektscanner</h2>
+                </div>
+                <div class="vision-controls">
+                    <span class="vision-state" id="visionState" aria-live="polite">Bereit</span>
+                    <button class="camera-button" id="cameraButton" type="button">Kamera starten</button>
+                </div>
+            </div>
+            <div class="camera-view" id="cameraView">
+                <video id="cameraFeed" playsinline muted></video>
+                <canvas id="faceOverlay" aria-hidden="true"></canvas>
+                <span class="camera-placeholder" id="cameraPlaceholder">Kamera offline - z. B. sagen: „Erstelle 3D Modell von meiner Hand“ oder „Öffne Holo App Launcher“</span>
+            </div>
+        </section>
+
+        <section class="workspace" aria-label="Assistentenarbeitsbereich">
+            <aside class="side-panel">
+                <div class="panel-heading">
+                    <p class="eyebrow">Schnellaktionen</p>
+                </div>
+                <div class="quick-actions">
+                    <button class="quick-action" type="button" data-command="Wie spät ist es?">Zeit</button>
+                    <button class="quick-action" type="button" data-command="Notiz: ">Notiz</button>
+                    <button class="quick-action" type="button" data-command="Suche nach ">Suchen</button>
+                    <button class="quick-action" type="button" data-command="Wechsle das Thema">Ansicht</button>
+                    <button class="quick-action" type="button" data-command="Öffne VS Code">VS Code</button>
+                    <button class="quick-action" type="button" data-command="Öffne Teams">Teams</button>
+                    <button class="quick-action" type="button" data-command="Öffne WhatsApp">WhatsApp</button>
+                </div>
+                <div class="panel-heading notes-heading">
+                    <p class="eyebrow">Letzte Notizen</p>
+                    <button class="icon-button" id="clearNotes" type="button" title="Notizen löschen" aria-label="Notizen löschen">&#215;</button>
+                </div>
+                <ul class="notes" id="notesList" aria-live="polite">
+                    <li class="empty-state">Noch keine Notizen gespeichert.</li>
+                </ul>
+            </aside>
+
+            <section class="conversation" aria-label="Unterhaltung mit Jarvis">
+                <div class="chat-log" id="chatLog" aria-live="polite">
+                    <article class="message assistant-message">
+                        <span class="message-label">JARVIS</span>
+                        <p>Alle Systeme sind betriebsbereit. Sie können schreiben oder das Mikrofon verwenden.</p>
+                    </article>
+                </div>
+                <form class="composer" id="chatForm">
+                    <label class="sr-only" for="prompt">Nachricht an Jarvis</label>
+                    <input id="prompt" type="text" autocomplete="off" placeholder="Ihre Anweisung eingeben ..." />
+                    <button class="mic-button" id="micButton" type="button" title="Spracheingabe starten" aria-label="Spracheingabe starten">
+                        <span aria-hidden="true">&#9679;</span>
+                    </button>
+                    <button class="send-button" type="submit">Senden <span aria-hidden="true">&#8599;</span></button>
+                </form>
+            </section>
+        </section>
+
+        <footer>
+            <span>Lokaler Assistentenmodus</span>
+            <span>Desktop: <strong id="desktopState">nicht verbunden</strong></span>
+            <span>KI: <strong id="modelState">wird geprüft</strong></span>
+            <span>Sprache: <strong id="voiceState">bereit</strong></span>
+        </footer>
+    </main>
+    <dialog class="preferences-dialog" id="preferencesDialog" aria-labelledby="preferencesTitle">
+        <form method="dialog" class="preferences-form" id="preferencesForm">
+            <div class="preferences-heading">
+                <div>
+                    <p class="eyebrow">Jarvis Konfiguration</p>
+                    <h2 id="preferencesTitle">Stimme und Ton</h2>
+                </div>
+                <button class="icon-button" value="cancel" type="submit" aria-label="Einstellungen schließen" title="Schließen">&#215;</button>
+            </div>
+            <label for="voiceGenderSelect">Stimmprofil</label>
+            <select id="voiceGenderSelect">
+                <option value="female">Weiblich</option>
+                <option value="male">Männlich</option>
+            </select>
+            <label for="voiceSelect">Stimme</label>
+            <select id="voiceSelect"></select>
+            <label for="speechRate">Sprechtempo <output id="speechRateValue">0.9</output></label>
+            <input id="speechRate" type="range" min="0.7" max="1.2" step="0.1" value="0.9">
+            <label for="toneSelect">Stimmfärbung und Antwortton</label>
+            <select id="toneSelect">
+                <option value="warm">Warm und natürlich</option>
+                <option value="humorous">Trocken und humorvoll</option>
+                <option value="calm">Ruhig und sachlich</option>
+            </select>
+            <label class="conversation-preference" for="proactiveConversation">
+                <input id="proactiveConversation" type="checkbox">
+                Jarvis darf Gespräche von sich aus beginnen
+            </label>
+            <label class="conversation-preference" for="automaticFollowUp">
+                <input id="automaticFollowUp" type="checkbox">
+                Nach Jarvis' Fragen im Sprachmodus automatisch zuhören
+            </label>
+            <div class="preferences-actions">
+                <button class="secondary-button" id="testVoiceButton" type="button">Stimme testen</button>
+                <button class="send-button" value="save" type="submit">Speichern</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog class="omega-code-dialog" id="omegaCodeDialog" aria-labelledby="omegaCodeTitle">
+        <form method="dialog" class="omega-code-form" id="omegaCodeForm">
+            <p class="eyebrow">Omega Freigabe</p>
+            <h2 id="omegaCodeTitle">Zugangscode erforderlich</h2>
+            <p>Geben Sie den Omega-Zugangscode ein.</p>
+            <label class="sr-only" for="omegaCodeInput">Zugangscode</label>
+            <input id="omegaCodeInput" type="text" inputmode="numeric" autocomplete="off" placeholder="Code eingeben" maxlength="4" pattern="[01]{4}" required>
+            <p class="omega-code-error" id="omegaCodeError" aria-live="polite"></p>
+            <div class="preferences-actions">
+                <button class="secondary-button" value="cancel" type="submit">Abbrechen</button>
+                <button class="send-button" value="confirm" type="submit">Freigeben</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog class="training-dialog" id="trainingDialog" aria-labelledby="trainingTitle">
+        <div class="training-content">
+            <p class="training-eyebrow">OMEGA // CYBERSECURITY TRAINING</p>
+            <h2 id="trainingTitle">Level 1: Die Bezahlsperre</h2>
+            <p class="training-notice">Simulation: Es ist keine echte Zahlung erforderlich.</p>
+            <section id="trainingLevelOne" aria-labelledby="trainingTitle">
+                <p class="training-warning">Sie müssen bezahlen, um fortzufahren.</p>
+                <p>Untersuchen Sie den deaktivierten Weiter-Button mit den Browser-Entwicklertools und aktivieren Sie ihn.</p>
+                <div class="preferences-actions">
+                    <button class="secondary-button" id="trainingCancelButton" type="button">Abbrechen</button>
+                    <button class="send-button" id="trainingNextButton" type="button" disabled>Weiter</button>
+                </div>
+            </section>
+            <section id="trainingLevelTwo" aria-labelledby="trainingLevelTwoTitle" hidden>
+                <h3 id="trainingLevelTwoTitle" tabindex="-1">Level 2: Sicherheit verstehen</h3>
+                <p>Warum schützt ein deaktivierter Button allein keine echte Bezahlfunktion?</p>
+                <div class="training-answers">
+                    <button class="secondary-button" type="button" data-training-answer="wrong">Weil der Button die falsche Farbe hat.</button>
+                    <button class="secondary-button" type="button" data-training-answer="correct">Weil Änderungen im Browser möglich sind und der Server die Zahlung prüfen muss.</button>
+                    <button class="secondary-button" type="button" data-training-answer="wrong">Weil jede Webseite immer kostenlos ist.</button>
+                </div>
+                <p class="training-feedback" id="trainingFeedback" role="status"></p>
+                <div class="preferences-actions">
+                    <button class="secondary-button" id="trainingCloseButton" type="button">Schließen</button>
+                    <button class="send-button" id="trainingLevelThreeButton" type="button" disabled>Weiter zu Level 3</button>
+                </div>
+            </section>
+            <section id="trainingLevelThree" aria-labelledby="trainingLevelThreeTitle" hidden>
+                <h3 id="trainingLevelThreeTitle" tabindex="-1">Level 3: Escape Room</h3>
+                <p>Der Ausgang ist versteckt. Untersuchen Sie den Raum im HTML und ändern Sie den Zustand des Ausgangs von <code>closed</code> auf <code>open</code>.</p>
+                <div class="training-room" aria-label="Escape Room">
+                    <span class="training-room-label">OMEGA // VERSIEGELTER RAUM</span>
+                    <div class="training-door" aria-hidden="true"><span>EXIT</span></div>
+                    <button class="send-button training-exit" id="trainingExitButton" type="button" data-state="closed">Ausgang öffnen</button>
+                </div>
+                <p class="training-feedback" id="trainingEscapeFeedback" role="status"></p>
+                <div class="preferences-actions">
+                    <button class="secondary-button" id="trainingEscapeCloseButton" type="button">Schließen</button>
+                </div>
+            </section>
+        </div>
+    </dialog>
+</body>
+</html>
