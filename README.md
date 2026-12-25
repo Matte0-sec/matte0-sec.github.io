@@ -35,7 +35,7 @@ zwischen den Geräten synchronisiert.
    er gültig ist oder der Dienst verfügbar ist; eine KI-Frage ausprobieren.
 
 Für den Programmiermodus wird zusätzlich Ollama mit dem Modell
-`qwen2.5-coder:1.5b` benötigt. Apps wie VS Code oder Teams müssen auf dem
+`qwen2.5-coder:3b` benötigt. Apps wie VS Code oder Teams müssen auf dem
 jeweiligen PC installiert sein. Ohne optionale Komponenten sind nur die
 entsprechenden Funktionen nicht verfügbar.
 

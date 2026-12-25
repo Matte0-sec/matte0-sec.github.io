@@ -162,7 +162,7 @@ function Invoke-QwenCoder($prompt) {
   if ([string]::IsNullOrWhiteSpace($prompt) -or $prompt.Length -gt 12000) { throw "Ungültige Programmieranfrage" }
 
   $ollamaRequest = @{
-    model = "qwen2.5-coder:1.5b"
+    model = "qwen2.5-coder:3b"
     stream = $false
     messages = @(
       @{
@@ -238,7 +238,7 @@ try {
     if ($request.HttpMethod -eq "GET" -and $request.Url.AbsolutePath -eq "/code/status") {
       try {
         $models = (Invoke-RestMethod -Uri "http://127.0.0.1:11434/api/tags" -TimeoutSec 5).models
-        $ready = @($models | Where-Object { $_.name -eq "qwen2.5-coder:1.5b" }).Count -gt 0
+        $ready = @($models | Where-Object { $_.name -eq "qwen2.5-coder:3b" }).Count -gt 0
         Send-JsonResponse $response 200 @{ ready = $ready }
       } catch {
         Send-JsonResponse $response 200 @{ ready = $false }
