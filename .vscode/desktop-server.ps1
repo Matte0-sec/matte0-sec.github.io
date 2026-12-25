@@ -160,6 +160,12 @@ function Get-KnownPartsContext {
 
 function Invoke-QwenCoder($prompt) {
   if ([string]::IsNullOrWhiteSpace($prompt) -or $prompt.Length -gt 12000) { throw "Ungültige Programmieranfrage" }
+  $hasExplicitLanguage = $prompt -match '(?i)\b(html|css|javascript|js|typescript|ts|python|java|c\+\+|c#|php|ruby|go|rust|kotlin|swift|sql|bash|powershell)\b'
+  $effectivePrompt = if ($hasExplicitLanguage) {
+    $prompt
+  } else {
+    "Setze die Lösung als Webprojekt mit HTML, CSS und JavaScript um. Antworte mit kurzen Erklärungen und liefere den Code in getrennten Blöcken für HTML, CSS und JavaScript.`n`nAnfrage: $prompt"
+  }
 
   $ollamaRequest = @{
     model = "qwen2.5-coder:3b"
@@ -169,7 +175,7 @@ function Invoke-QwenCoder($prompt) {
         role = "system"
         content = "Du bist Qwen Coder in Jarvis. Hilf bei Programmierung, Debugging und technischen Erklärungen. Antworte auf Deutsch, präzise und praktisch. Priorisiere standardmäßig Webentwicklung mit HTML, CSS und JavaScript; wenn der Nutzer keine Sprache angibt, liefere eine Lösung in HTML/CSS/JavaScript. Wenn Code nötig ist, liefere ein kleines vollständiges Beispiel. Erfinde keine Testergebnisse oder APIs."
       },
-      @{ role = "user"; content = $prompt }
+      @{ role = "user"; content = $effectivePrompt }
     )
     options = @{ temperature = 0.2; num_predict = 700 }
   } | ConvertTo-Json -Depth 6
