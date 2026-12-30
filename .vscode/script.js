@@ -563,7 +563,7 @@ function renderAssistantText(text) {
 function textForSpeech(text) {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   let fence;
-  return lines.map((line) => {
+  const spoken = lines.map((line) => {
     const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
     if (fenceMatch) {
       if (!fence) fence = fenceMatch[1];
@@ -579,6 +579,13 @@ function textForSpeech(text) {
     }
     return line.trim();
   }).filter(Boolean).join(". ").replace(/([.!?:;])\. /g, "$1 ");
+  return spoken
+    .replace(/[0-9#*]\uFE0F?\u20E3/gu, "")
+    .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "")
+    .replace(/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?/gu, "")
+    .replace(/\u200D/gu, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
 }
 
 function addMessage(text, sender = "assistant") {
