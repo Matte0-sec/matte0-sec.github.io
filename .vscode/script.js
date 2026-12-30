@@ -251,7 +251,7 @@ function handleWakeUtterance(transcript) {
     wakeCommandUntil = Date.now() + 15000;
     assistantStatus.textContent = "Ich höre zu ...";
     if (interfaceMode === "voice") orbStatus.textContent = "Jarvis hört zu";
-    speak("Ja?", () => {
+    speak("Ja, Sir?", () => {
       wakeCommandUntil = Date.now() + 8000;
     });
     return;
